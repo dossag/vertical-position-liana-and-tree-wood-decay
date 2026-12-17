@@ -1,0 +1,2685 @@
+---
+title: "Liana vs tree decomposition across vertical position"
+author: "Njoroge DM; Dossa G.G.0; Zuo J"
+date: (Created on 2026 July 10 and last updated on `r format(Sys.time(), "%a %b %d %Y %H:%M:%S")`)
+output: 
+#rmdformats::material
+  html_document:
+    fig_caption: yes #Enabling figure caption
+    theme: spacelab #readable #sandstone #spacelab #flatly
+    highlight: pygments #tango #kate
+    toc: TRUE # Enabling table of content (toc) on the left side of output
+    toc_depth: 3 # Showing toc up to 3 headings below (i.e.,1, 1.1, 1.1.1)
+    number_sections: TRUE # Number sections
+    toc_float:
+      collapsed: TRUE # Allows the toc to collapse if the reading section is not concerned
+      smooth_scroll: TRUE # Allows smoth scrolling of toc
+      toc: true
+editor_options: 
+  markdown: 
+    wrap: sentence
+---
+
+```{r setup, include=FALSE, message=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+
+```{r, message=FALSE, warning=FALSE}
+Sys.setenv(LANG = "en")
+library(dplyr)
+library(tidyverse)
+library(ggplot2)
+library(patchwork)
+library(lme4)
+library(lmerTest)
+library(MuMIn)
+```
+
+
+This R script record the data processing and analysis for an experiment carried out in tropical SW china evaluating the decomposition of liana vs tree wood decomposition across different vertical position in the presence and absence of invertebrates. 
+
+This work is based on the following experimental design **figure S2**
+
+![Hypothetical framework of this study](Figure S2.png)
+
+
+**Figure 1:** Experimental design (Figue S2)
+. 
+
+# Initial data for the Wood
+
+This file contains the initial measurements for each of the 1280 logs that were used for the experiment. For each of the log we measured the diameter at three points.  Bark thickness in mm at the cut ends of each log, the fresh mass of the entire log and the  fresh and dry mass log for the discs. 
+
+Here we import the data  and do some  cleaning, ensuring that each column is correctly read as either factor or numeric
+
+```{r,message=FALSE, warning=FALSE}
+in_dat<-read.csv("Experiment3_on_datasheet.csv", header = TRUE, sep = ";", quote = "\"",
+              dec = ".", fill = TRUE, comment.char = "",fileEncoding = 'latin1')
+summary(in_dat)
+dim(in_dat)
+in_dat$diameter_1.size_cm<- as.numeric(in_dat$diameter_1.size_cm)
+in_dat$diameter_2.size_cm<- as.numeric(in_dat$diameter_2.size_cm)
+in_dat$diameter_3.size_cm<- as.numeric(in_dat$diameter_3.size_cm)
+
+in_dat$Bark.thickness_1._mm<- as.numeric(in_dat$Bark.thickness_1._mm)
+in_dat$Bark.thickness_2._mm<- as.numeric(in_dat$Bark.thickness_2._mm)
+in_dat$Bark.thickness_3._mm<- as.numeric(in_dat$Bark.thickness_3._mm)
+in_dat$Bark.thickness_4_mm<- as.numeric(in_dat$Bark.thickness_4_mm)
+in_dat$av_bark_thickness<- (in_dat$Bark.thickness_1._mm+in_dat$Bark.thickness_2._mm+in_dat$Bark.thickness_3._mm+in_dat$Bark.thickness_4_mm)/4
+in_dat $species<-as.factor(in_dat$species)
+in_dat $growth_form<-as.factor(in_dat$growth_form)
+in_dat$Tag<-as.factor(in_dat$Tag)
+in_dat$species_label<-as.factor(in_dat$species_label)
+in_dat$mesh_size<-as.factor(in_dat$mesh_size)
+
+summary(in_dat)
+dim(in_dat)
+
+```
+
+# Does the average WD density vary with the growth form?
+
+Here we test whether wood density across lianas and trees vary.
+We first calculate the WD density as (mass/volume) for the dry WD subsections.
+
+```{r,message=FALSE, warning=FALSE}
+in_dat$density<- in_dat$Dry_weight_of_small_wood_blocks_g/in_dat$Dry_volume_of_small_wood_blocks.g
+#summary(in_dat)
+in_dat$density<-as.numeric(in_dat$density)
+
+plot(density~ growth_form, data=in_dat)
+anvb<- aov(density~growth_form,data=in_dat)
+anova(anvb)
+summary(anvb)
+```
+
+In this experiment we observe that on average trees have higher wood density than lianas and the difference is significant 
+
+## Visualizing wood density differences 
+
+```{r,message=FALSE, warning=FALSE}
+dens_plot<- ggplot(in_dat, aes(x = growth_form, y = density)) +
+  geom_jitter(aes(color = growth_form,shape=growth_form), size = 3,  width = 0.1)+
+  scale_shape_manual(values=c(15,17))+scale_colour_manual(values = c("lightcoral", "#00E5EE"))+
+  geom_boxplot(outlier.shape = NA, alpha = 0) +
+  labs(y = bquote(bold("Wood density " (g/cm^3))), x = "Growth form",colour= "Growth form") +
+  theme_classic() +
+  annotate("text", x = 1.5, y = 1, size=3, hjust=0.5,label = expression(paste( F["(1,1279)"],"   =   339.8"))) +
+  annotate("text", x = 1.5, y = 0.95, size=3, label = "p < 0.001") +
+  theme(legend.position = "none" )+
+  theme(plot.title=element_text(
+    size=12, color="black", vjust = 1, hjust = 0.5),
+    axis.text = element_text(size=11, color="black"),
+    axis.title = element_text(size=12, color = "black"))+
+  theme(text = element_text(size = 10,face="bold"), 
+        panel.background = element_blank(),
+        panel.grid.major = element_blank(), 
+        panel.grid.minor = element_blank(),
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5))+
+  theme(strip.text.x = element_text(size = 10.5))+ ggtitle("(a) Initial wood density")
+dens_plot
+
+path<- getwd()
+ggsave(filename="dens_plot.png", plot=dens_plot, device="png",path = path,
+       height=5, width=6, units="in", dpi=500)
+```
+
+# Does the average bark thickness vary with the growth form?
+
+The other argument we gave as to why liana are likely to decompose at a faster rate than trees is the 
+differences in bark thickness. Here we test whether this is the case for our wood samples
+
+
+```{r,message=FALSE, warning=FALSE}
+plot(av_bark_thickness~ growth_form, data=in_dat)
+av1b<- aov(av_bark_thickness~growth_form,data=in_dat)
+anova(av1b)
+summary(av1b)
+
+bark_thickness_plot<- ggplot(in_dat, aes(x = growth_form, y = av_bark_thickness)) +
+  geom_jitter(aes(color = growth_form,shape=growth_form), size = 3, width = 0.1)+
+  scale_shape_manual(values=c(15,17))+scale_colour_manual(values = c("lightcoral", "#00E5EE"))+
+  geom_boxplot(outlier.shape = NA, alpha = 0) +
+  labs(y = "Bark thickness (mm)", x = "Growth forms",colour= "Growth forms") +
+  theme_classic() +
+  annotate("text", x = 1.5, y = 7.5, size=3, hjust=0.5,label = expression(paste( F["(1,1279)"],"   =   224.8"))) +
+  annotate("text", x = 1.5, y = 7, size=3, label = "p < 0.001") +
+  theme(legend.position = "none" )+
+  theme(plot.title=element_text(
+    size=12, color="black", vjust = 1, hjust = 0.5),
+    axis.text = element_text(size=11, color="black"),
+    axis.title = element_text(size=12, color = "black"))+
+  theme(text = element_text(size = 10,face="bold"), 
+        panel.background = element_blank(),
+        panel.grid.major = element_blank(), 
+        panel.grid.minor = element_blank(),
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5))+
+  theme(strip.text.x = element_text(size = 10.5))+ ggtitle("(b) Initial bark thickness")
+bark_thickness_plot
+
+ggsave(filename="bark_thickness_plot.png", plot=bark_thickness_plot, device="png",
+       path=path, height=5, width=6, units="in", dpi=500)
+```
+
+Liana wood on average have thicker bark than tree wood
+
+```{r,message=FALSE, warning=FALSE}
+library(patchwork)
+initial_dens_bark<- dens_plot+bark_thickness_plot
+ggsave(filename="densty_bark_ratio plot.png", plot=initial_dens_bark, device="png",
+       path=path, height=5, width=10, units="in", dpi=500)
+```
+
+```{r,message=FALSE, warning=FALSE}
+
+spc_dens_wdbark<- in_dat %>% group_by(species)%>% 
+  summarize(avg_density = mean(density,na.rm = TRUE),
+            avg_brk_thickness = mean (av_bark_thickness,na.rm = TRUE),)
+
+
+in_dat<- in_dat%>% left_join(spc_dens_wdbark, by= c("species"))
+```
+
+
+# Calculate the initial dry mass of the logs before field incubation 
+
+The dry mass of the WD at the beginning and end of the experiment were calculated as in (Seibold et al., 2021) using the following equation:
+Dry mass=  〖fresh mass〗_(20 cm log)/〖fresh mass〗_(2cm disc)   X 〖dry mass〗_(2cm disc)
+Percentage mass loss was calculated using the following equation: 
+ML=(M_initial-M_final)/M_initial *100
+Where M_initial represents the initial dry mass of the WD and Mfinal represents the final dry for the WD at the time
+
+```{r,message=FALSE, warning=FALSE}
+in_dat$Wet_weight_of_wood_block_g <- as.numeric(in_dat$Wet_weight_of_wood_block_g)
+in_dat$Wet_weight_of_small_pieces_of_wood_g<- as.numeric(in_dat$Wet_weight_of_small_pieces_of_wood_g)
+in_dat$Dry_weight_of_small_wood_blocks_g <- as.numeric(in_dat$Dry_weight_of_small_wood_blocks_g)
+
+in_dat$initial_mass<- (in_dat$Wet_weight_of_wood_block_g /in_dat$Wet_weight_of_small_pieces_of_wood_g)*in_dat$Dry_weight_of_small_wood_blocks_g
+```
+
+
+```{r, message=FALSE, warning=FALSE}
+# whats the average diameter logs?
+in_dat$avg_diameter<- (in_dat$diameter_1.size_cm+in_dat$diameter_2.size_cm+in_dat$diameter_3.size_cm)/3
+mean(in_dat$avg_diameter)
+sd(in_dat$avg_diameter)
+median(in_dat$avg_diameter)
+range(in_dat$avg_diameter)
+
+```
+
+# Initial wood chemical traits
+For each of the 20 species we measured the initial traits and in this section we load the data and for each of the trait test if it varied between trees and liana wood. For each of the trait 3 replicate samples were used to estimate the mean content of the trait per species. Each trait was measured separately for bark and the underlying xylem tissue 
+
+In all cases we exclude use a random effect model to test if the trait significantly differ between liana and tree wood. 
+
+
+```{r,message=FALSE, warning=FALSE}
+in_trait<-read.csv("Experiment3_initial_chemistry_updated 03_01_2026.csv", header = TRUE, sep = ";", quote = "\"",
+                   dec = ".", fill = TRUE, comment.char = "",fileEncoding = 'latin1')
+summary(in_trait)
+in_trait$species<- as.factor(in_trait$species)
+in_trait$wood_bark<-as.factor(in_trait$wood_bark)
+in_trait$growth_form<-as.factor(in_trait$growth_form)
+in_trait$cellulose <- in_trait$ADF_per- in_trait$ADL_per
+in_trait$hemicellulose <- in_trait$NDF_per-in_trait$ADF_per
+
+in_traitw<- in_trait[in_trait$wood_bark %in% c("wood"), ]
+```
+
+## Carbon content in Xylem 
+
+```{r,message=FALSE, warning=FALSE}
+hist(in_traitw$T_C)#not bad
+hist(log(in_traitw$T_C))
+
+av2<- lmer(T_C~ growth_form +(1|species),data = in_traitw)
+anova(av2)
+r.squaredGLMM(av2)
+
+m<- aov(T_C~growth_form,data=in_traitw)
+summary(m)
+
+w_carb<- ggplot(data = in_traitw, aes(x =growth_form, y =T_C/10)) + 
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Total carbon (%)", fill= "Growth form", title = "a")+
+  annotate("text", x = 1.3, y = 50.5, size=5.5, hjust=0.5,label = expression(paste( F["(1,93)"],"   =   4.3"))) +
+  annotate("text", x = 1.3, y = 49.5, size=5.5, label = "p = 0.04") +
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+ theme(legend.position = "none")
+
+w_carb
+```
+
+## Nitrogen content in Xylem 
+
+```{r,message=FALSE, warning=FALSE}
+hist(in_traitw$T_N)
+hist(log(in_traitw$T_N))#not bad
+av2<- lmer(log(T_N)~ growth_form +(1|species),data = in_traitw)
+anova(av2)
+r.squaredGLMM(av2)
+m<- aov(T_N~growth_form,data=in_traitw)
+summary(m)
+
+
+w_nit<- ggplot(
+  data = in_traitw, aes(x = growth_form, y =T_N/10)) +
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Total nitrogen (%)", fill= "Growth form", title = "b")+
+  annotate("text", x = 1.6, y = 2, size=5.5, hjust=0.5,label = expression(paste( F["(1,93)"],"   =   18.68"))) +
+  annotate("text", x = 1.6, y = 1.85, size=5.5, label = "p <0.001") +
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+ theme(legend.position = "none")
+
+w_nit
+```
+
+## Condensed tannins content in Xylem 
+
+```{r,message=FALSE, warning=FALSE}
+hist(in_traitw$Tannins)
+hist(log(in_traitw$Tannins))#not bad
+av2<- lmer(log(Tannins)~ growth_form +(1|species),data = in_traitw)
+anova(av2)
+
+m<- aov(Tannins~growth_form,data=in_traitw)
+
+summary(m)
+
+w_tanin<- ggplot(data = in_traitw, aes(x = growth_form, y =Tannins)) +
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Condensed tannins (%)", fill= "Growth form", title = "c")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+ theme(legend.position = "none")
+
+```
+
+
+## Cellulose  content in Xylem 
+
+```{r,message=FALSE,warning=FALSE}
+hist(in_traitw$cellulose)#not bad
+av2<- lmer(cellulose~ growth_form +(1|species),data = in_traitw)
+anova(av2)
+r.squaredGLMM(av2)
+
+m<- aov(cellulose~growth_form,data=in_traitw)
+summary(m)
+
+w_cel<- ggplot(data = in_traitw, aes(x = growth_form, y =cellulose)) +
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Cellulose (%)", fill= "Growth form", title = "d")+
+  annotate("text", x = 1.3, y = 60, size=5.5, hjust=0.5,label = expression(paste( F["(1,93)"],"   =   13.34"))) +
+  annotate("text", x = 1.3, y = 58, size=5.5, label = "p < 0.001")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+ theme(legend.position = "none")
+
+w_cel
+```
+
+Tree wood has higher cellulose content than liana wood.
+
+## Lignin (ADL) content in Xylem 
+
+```{r,message=FALSE,warning=FALSE}
+hist(in_traitw$ADL_per)
+hist(log(in_traitw$ADL_per))#not bad
+av2<- lmer(log(ADL_per)~ growth_form +(1|species),data = in_traitw)
+anova(av2)
+r.squaredGLMM(av2)
+
+m<- aov(ADL_per~growth_form,data=in_traitw)
+summary(m)
+w_adl<- ggplot(data = in_traitw, aes(x = growth_form, y =ADL_per)) +
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Lignin (%)", fill= "Growth form", title = "e")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+ theme(legend.position = "none")
+
+w_adl
+```
+
+## Hemicellulose content in Xylem
+
+```{r,message=FALSE,warning=FALSE}
+
+hist(in_traitw$hemicellulose)#not bad
+
+av2<- lmer(hemicellulose~ growth_form +(1|species),data = in_traitw)
+anova(av2)
+r.squaredGLMM(av2)
+
+m<- aov(hemicellulose~growth_form,data=in_traitw)
+summary(m)
+
+w_hemc_plot<- ggplot(data = in_traitw, aes(x = growth_form, y =hemicellulose)) + 
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+ 
+  labs(x= "Growth form", y= "Hemicellulose (%)", fill= "Growth form", title = "f")+
+  annotate("text", x = 1.6, y = 24, size=5.5, hjust=0.5,label = expression(paste( F["(1,93)"],"   =   37.48"))) +
+  annotate("text", x = 1.6, y = 22.5, size=5.5, label = "p < 0.001")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+ theme(legend.position = "none")
+
+w_hemc_plot
+```
+
+Liana wood has higher hemicellulose level than tree wood.
+
+## Calcium content in Xylem 
+
+```{r,message=FALSE,warning=FALSE}
+hist(in_traitw$T_Ca)
+hist(log(in_traitw$T_Ca))
+hist((in_traitw$T_Ca^1/3))
+
+
+av2<- lmer(log(T_Ca)~ growth_form +(1|species),data = in_traitw)
+anova(av2)
+r.squaredGLMM(av2)
+
+m<- aov(T_Ca~growth_form,data=in_traitw)
+summary(m)
+
+
+w_cal<- ggplot(data = in_traitw, aes(x = growth_form, y =T_Ca)) + 
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Calcium g/kg", fill= "Growth form", title = "g")+
+  annotate("text", x = 1.3, y = 70, size=5.5, hjust=0.5,label = expression(paste( F["(1,93)"],"   =   17.19"))) +
+  annotate("text", x = 1.3, y = 64, size=5.5, label = "p <0.001")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+  theme(legend.position = "none")
+
+w_cal
+```
+
+Liana wood has higher calcium content than tree wood.
+
+## Potassium content in Xylem 
+
+```{r,message=FALSE,warning=FALSE}
+hist(in_traitw$T_K)
+hist(log(in_traitw$T_K))
+av2<- lmer(log(in_traitw$T_K)~ growth_form +(1|species),data = in_traitw)
+anova(av2)
+r.squaredGLMM(av2)
+
+
+m<- aov(T_K~growth_form,data=in_traitw)
+summary(m)
+w_pot<- ggplot(data = in_traitw, aes(x = growth_form, y =T_K)) +
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Potassium g/kg", fill= "Growth form", title = "h")+
+  annotate("text", x = 1.6, y = 15, size=5.5, hjust=0.5,label = expression(paste( F["(1,93)"],"   =   13.02"))) +
+  annotate("text", x = 1.6, y = 13, size=5.5, label = "p < 0.001")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+  theme(legend.position = "none")
+
+w_pot
+```
+
+Liana wood has higher potassium content than tree wood.
+
+## Magnesium content in Xylem 
+
+```{r,message=FALSE,warning=FALSE}
+hist(in_traitw$T_Mg)
+hist(log(in_traitw$T_Mg))
+
+av2<- lmer(log(in_traitw$T_Mg)~ growth_form +(1|species),data = in_traitw)
+anova(av2)
+r.squaredGLMM(av2)
+
+m<- aov(T_Mg~growth_form,data=in_traitw)
+summary(m)
+w_mag<- ggplot(data = in_traitw, aes(x = growth_form, y =T_Mg)) +
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Magnesium g/kg", fill= "Growth form", title = "i")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+  theme(legend.position = "none")
+w_mag
+```
+
+There is no significance difference in liana and tree wood magnesium content.
+
+## Managanese content in Xylem 
+
+```{r,message=FALSE,warning=FALSE}
+hist(in_traitw$T_Mn)
+hist(log(in_traitw$T_Mn))
+
+av2<- lmer(log(log(in_traitw$T_Mn))~ growth_form +(1|species),data = in_traitw)
+anova(av2)
+r.squaredGLMM(av2)
+
+m<- aov(T_Mn~growth_form,data=in_traitw)
+summary(m)
+
+w_mang<- ggplot(data = in_traitw, aes(x = growth_form, y =T_Mn/1000)) +
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Manganese g/kg", fill= "Growth form", title = "j")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+  theme(legend.position = "none")
+
+w_mang
+```
+
+
+Manganese content does not differ between liana and tree wood
+
+## Phosphorous content in Xylem 
+
+```{r,message=FALSE,warning=FALSE}
+hist(in_traitw$T_P)
+hist(log(in_traitw$T_P+2))
+
+av2<- lmer(log(in_traitw$T_P+2)~ growth_form +(1|species),data = in_traitw)
+anova(av2)
+r.squaredGLMM(av2)
+m<- aov(T_P~growth_form,data=in_traitw)
+summary(m)
+w_ph<- ggplot(data = in_traitw, aes(x = growth_form, y =T_P)) +
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Phosphorous g/kg", fill= "Growth form", title = "k")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+  theme(legend.position = "none")
+
+w_ph
+```
+
+Phosphorous content does not significantly differ between liana and tree wood
+
+## Total sugars content in Xylem 
+
+```{r,message=FALSE,warning=FALSE}
+hist(in_traitw$T_sugar_per)
+hist(log(in_traitw$T_sugar_per))
+
+av2<- lmer(log(in_traitw$T_sugar_per+2)~ growth_form +(1|species),data = in_traitw)
+anova(av2)
+r.squaredGLMM(av2)
+
+m<- aov(T_sugar_per~growth_form,data=in_traitw)
+summary(m)
+w_sugar<- ggplot(data = in_traitw, aes(x = growth_form, y =T_sugar_per)) +
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Total sugars (%)", fill= "Growth form", title = "l")+
+  #annotate("text", x = 1.3, y = 4.2, size=5.5, hjust=0.5,label = expression(paste( F["(1,93)"],"   =   27.19"))) +
+  #annotate("text", x = 1.3, y = 3.8, size=5.5, label = "p < 0.001")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+  theme(legend.position = "none")
+w_sugar
+```
+
+## Silicon content in Xylem 
+
+```{r,message=FALSE,warning=FALSE}
+hist(in_traitw$T_Si)
+hist(log(in_traitw$T_Si+2))
+
+av2<- lmer(log(in_traitw$T_Si+2)~ growth_form +(1|species),data = in_traitw)
+anova(av2)
+r.squaredGLMM(av2)
+
+m<- aov(T_Si~growth_form,data=in_traitw)
+summary(m)
+w_silicon<- ggplot(data = in_traitw, aes(x = growth_form, y =T_Si)) +
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Silicon (g/kg)", fill= "Growth form", title = "m")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+  theme(legend.position = "none")
+w_silicon
+```
+
+No difference across diameter nor across growth forms.
+
+## C:N content in Xylem  
+
+```{r,message=FALSE,warning=FALSE}
+in_traitw$C_N <- in_traitw$T_C/in_traitw$T_N
+hist(in_traitw$C_N)
+hist(log(in_traitw$C_N))
+
+av_cn<- lmer(log(in_traitw$C_N)~ growth_form +(1|species),data = in_traitw)
+anova(av_cn)
+r.squaredGLMM(av_cn)
+
+m_cn<- aov(C_N~growth_form,data=in_traitw)
+summary(m_cn)
+w_cn<- ggplot(data = in_traitw, aes(x = growth_form, y =C_N)) +
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Carbon-Nitrogen ratio", fill= "Growth form", title = "n")+
+  annotate("text", x = 1.3, y = 200, size=5.5, hjust=0.5,label = expression(paste( F["(1,93)"],"   =   19.38"))) +
+  annotate("text", x = 1.3, y = 180, size=5.5, label = "p < 0.001")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+  theme(legend.position = "none")
+w_cn
+```
+
+# Figure S9
+
+```{r,message=FALSE,warning=FALSE}
+library(patchwork)
+w_intrait_plot<- w_carb+w_nit+w_tanin+w_cel+w_adl+w_hemc_plot+w_cal+w_pot+w_mag+w_mang+w_ph+w_sugar+w_silicon+w_cn
+
+ggsave(filename="w_intrait_plot.png", plot=w_intrait_plot, device="png",
+       path=path, height=12, width=15, units="in", dpi=500)
+```
+
+# Bark trait between liana and tree wood
+
+## Carbon content in the bark 
+
+```{r,message=FALSE,warning=FALSE}
+
+in_traitb<- in_trait[in_trait$wood_bark %in% c("bark"), ]
+hist(in_traitb$T_C)#not bad
+av2<- lmer(T_C~ growth_form +(1|species),data = in_traitb)
+anova(av2)
+r.squaredGLMM(av2)
+
+
+m<- aov(T_C~growth_form,data=in_traitb)
+summary(m)
+
+b_carb<- ggplot(data = in_traitb, aes(x =growth_form, y =T_C/10)) +
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Total carbon (%)", fill= "Growth form", title = "a")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+ theme(legend.position = "none")
+
+b_carb
+```
+
+There is no significant differences of total carbon between liana and tree bark.
+
+## Nitrogen content in the bark  
+
+```{r,message=FALSE,warning=FALSE}
+hist(in_traitb$T_N)
+hist(log(in_traitb$T_N))#not bad
+av2<- lmer(log(T_N)~ growth_form +(1|species),data = in_traitb)
+anova(av2)
+r.squaredGLMM(av2)
+
+m<- aov(T_N~growth_form,data=in_traitb)
+summary(m)
+
+
+b_nit<- ggplot(
+  data = in_traitb, aes(x = growth_form, y =T_N/10)) +
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Total nitrogen (%)", fill= "Growth form", title = "b")+
+  annotate("text", x = 2, y = 2.4, size=5.5, hjust=0.5,label = expression(paste( F["(1,35)"],"   =   8.3"))) +
+  annotate("text", x = 2, y = 2, size=5.5, label = "p = 0.03")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+ theme(legend.position = "none")
+
+b_nit
+```
+
+## Condensed tannins content in the bark 
+
+```{r,message=FALSE,warning=FALSE}
+hist(in_traitb$Tannins)
+hist(log(in_traitb$Tannins))#not bad
+av2<- lmer(log(Tannins)~ growth_form +(1|species),data = in_traitb)
+anova(av2)
+
+m<- aov(Tannins~growth_form,data=in_traitb)
+summary(m)
+anova(m)
+
+b_tannis<- ggplot(data = in_traitb, aes(x = growth_form, y =Tannins)) +
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Condensed tannins (%)", fill= "Growth form",title = "c")+
+  annotate("text", x = 1.3, y = 5.5, size=5.5, hjust=0.5,label = expression(paste( F["(1,36)"],"   =   5.23"))) +
+  annotate("text", x = 1.3, y = 4.9, size=5.5, label = "p = 0.02")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+ theme(legend.position = "none")
+
+b_tannis
+```
+
+## Cellulose content in the bark 
+
+```{r,message=FALSE,warning=FALSE}
+hist(in_traitb$cellulose)#not bad
+av2<- lmer(cellulose~ growth_form +(1|species),data = in_traitb)
+anova(av2)
+r.squaredGLMM(av2)
+
+m<- aov(cellulose~growth_form,data=in_traitb)
+summary(m)
+
+b_cel<- ggplot(data = in_traitb, aes(x = growth_form, y =cellulose)) +
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Cellulose (%)", fill= "Growth form", title = "d")+
+  #annotate("text", x = 1.3, y = 55, size=5.5, hjust=0.5,label = expression(paste( F["(1,38)"],"   =   13.34"))) +
+  #annotate("text", x = 1.3, y = 51, size=5.5, label = "p < 0.001")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+ theme(legend.position = "none")
+
+b_cel
+
+```
+
+
+
+## Lignin (ADL) content in the bark 
+
+```{r,message=FALSE,warning=FALSE}
+hist(in_traitb$ADL_per)
+hist(log(in_traitb$ADL_per))#not bad
+av2<- lmer(log(ADL_per)~ growth_form +(1|species),data = in_traitb)
+anova(av2)
+r.squaredGLMM(av2)
+
+m<- aov(ADL_per~growth_form,data=in_traitb)
+summary(m)
+b_adl<- ggplot(data = in_traitb, aes(x = growth_form, y =ADL_per)) +
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Lignin (%)", fill= "Growth form", title = "e")+
+  #annotate("text", x = 1.6, y = 38, size=5.5, hjust=0.5,label = expression(paste( F["(1,38)"],"   =   17.7"))) +
+  #annotate("text", x = 1.6, y = 35, size=5.5, label = "p < 0.001")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+ theme(legend.position = "none")
+
+b_adl
+
+```
+
+
+## Hemicellulose content in the bark 
+
+```{r,message=FALSE,warning=FALSE}
+hist(in_traitb$hemicellulose)#not bad
+
+av2<- lmer(hemicellulose~ growth_form +(1|species),data = in_traitb)
+anova(av2)
+r.squaredGLMM(av2)
+
+m<- aov(hemicellulose~growth_form,data=in_traitb)
+summary(m)
+
+b_hemc_plot<- ggplot(data = in_traitb, aes(x = growth_form, y =hemicellulose)) +
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+ 
+  labs(x= "Growth form", y= "Hemicellulose (%)", fill= "Growth form", title = "f")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+ theme(legend.position = "none")
+
+b_hemc_plot
+```
+
+
+## calcium content in the bark 
+
+```{r,message=FALSE,warning=FALSE}
+hist(in_traitb$T_Ca)
+hist(log(in_traitb$T_Ca))
+hist((in_traitb$T_Ca^1/3))
+
+
+av2<- lmer(log(T_Ca)~ growth_form +(1|species),data = in_traitb)
+anova(av2)
+r.squaredGLMM(av2)
+
+m<- aov(T_Ca~growth_form,data=in_traitb)
+summary(m)
+
+
+b_cal<- ggplot(data = in_traitb, aes(x = growth_form, y =T_Ca)) +
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Calcium g/kg", fill= "Growth form", title = "g")+
+  annotate("text", x = 1.5, y = 75, size=5.5, hjust=0.5,label = expression(paste( F["(1,38)"],"   =   8.3"))) +
+  annotate("text", x = 1.5, y = 68, size=5.5, label = "p = 0.006")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+  theme(legend.position = "none")
+
+b_cal
+```
+
+More calcium in liana bark than tree bark.
+
+## Potassium content in the bark 
+
+```{r,message=FALSE,warning=FALSE}
+hist(in_traitb$T_K)
+hist(log(in_traitb$T_K))
+
+av2<- lmer(log(in_traitb$T_K)~ growth_form +(1|species),data = in_traitb)
+anova(av2)
+r.squaredGLMM(av2)
+
+m<- aov(T_K~growth_form,data=in_traitb)
+summary(m)
+b_pot<- ggplot(data = in_traitb, aes(x = growth_form, y =T_K)) +
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Potassium g/kg", fill= "Growth form", title = "h")+
+  #annotate("text", x = 1.6, y = 12, size=5.5, hjust=0.5,label = expression(paste( F["(1,38)"],"   =   5.83"))) +
+ # annotate("text", x = 1.6, y = 10, size=5.5, label = "p = 0.02")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+  theme(legend.position = "none")
+
+b_pot
+```
+
+
+## Magnesium content in the bark 
+
+```{r,message=FALSE,warning=FALSE}
+hist(in_traitb$T_Mg)
+hist(log(in_traitb$T_Mg))
+
+av2<- lmer(log(in_traitb$T_Mg)~ growth_form +(1|species),data = in_traitb)
+anova(av2)
+r.squaredGLMM(av2)
+
+m<- aov(T_Mg~growth_form,data=in_traitb)
+summary(m)
+b_mag<- ggplot(data = in_traitb, aes(x = growth_form, y =T_Mg)) +
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Magnesium g/kg", fill= "Growth form", title = "i")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+  theme(legend.position = "none")
+b_mag
+```
+
+
+
+## manganese content in the bark 
+
+```{r,message=FALSE,warning=FALSE}
+hist(in_traitb$T_Mn)
+hist(log(in_traitb$T_Mn))
+
+av2<- lmer(log(log(in_traitb$T_Mn))~ growth_form +(1|species),data = in_traitb)
+anova(av2)
+r.squaredGLMM(av2)
+
+m<- aov(T_Mn~growth_form,data=in_traitb)
+summary(m)
+
+b_mang<- ggplot(data = in_traitb, aes(x = growth_form, y =T_Mn/1000)) +
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Manganese g/kg", fill= "Growth form", title = "j")+
+  #annotate("text", x = 1.3, y = 1.2, size=5.5, hjust=0.5,label = expression(paste( F["(1,38)"],"   =   9.12"))) +
+  #annotate("text", x = 1.3, y = 1.1, size=5.5, label = "p = 0.04")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+  theme(legend.position = "none")
+
+b_mang
+```
+
+
+## Phosphorous content in the bark 
+
+```{r,message=FALSE,warning=FALSE}
+hist(in_traitb$T_P)
+hist(log(in_traitb$T_P+2))
+
+av2<- lmer(T_P~ growth_form +(1|species),data = in_traitb)
+anova(av2)
+r.squaredGLMM(av2)
+
+m<- aov(T_P~growth_form,data=in_traitb)
+summary(m)
+b_ph<- ggplot(data = in_traitb, aes(x = growth_form, y =T_P)) +
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Phosphorous g/kg", fill= "Growth form", title = "k")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+  theme(legend.position = "none")
+b_ph
+```
+
+## Total sugars content in the bark 
+
+```{r,message=FALSE,warning=FALSE}
+hist(in_traitb$T_sugar_per)
+hist(log(in_traitb$T_sugar_per+2))
+
+av2<- lmer(T_sugar_per~ growth_form +(1|species),data = in_traitb)
+anova(av2)
+r.squaredGLMM(av2)
+
+m<- aov(T_sugar_per~growth_form,data=in_traitb)
+summary(m)
+b_sugars<- ggplot(data = in_traitb, aes(x = growth_form, y =T_sugar_per)) + 
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Total sugars (%)", fill= "Growth form", title = "l")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+  theme(legend.position = "none")
+b_sugars
+```
+
+## Silicon content in the bark 
+
+```{r,message=FALSE,warning=FALSE}
+hist(in_traitb$T_Si)
+hist(log(in_traitb$T_Si+2))
+
+av2<- lmer(T_Si~ growth_form +(1|species),data = in_traitb)
+anova(av2)
+r.squaredGLMM(av2)
+
+m<- aov(T_Si~growth_form,data=in_traitb)
+summary(m)
+b_silicon<- ggplot(data = in_traitb, aes(x = growth_form, y =T_Si)) +
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Silicon (g/kg)", fill= "Growth form", title = "m")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+  theme(legend.position = "none")
+b_silicon
+```
+
+## Carbon to nitrogen ratio content in the bark 
+
+```{r,message=FALSE,warning=FALSE}
+in_traitb$C_N <- in_traitb$T_C/in_traitb$T_N
+hist(in_traitb$C_N )
+hist(log(in_traitb$C_N ))
+
+av_CN<- lmer(C_N~ growth_form +(1|species),data = in_traitb)
+anova(av_CN)
+r.squaredGLMM(av_CN)
+
+b_CN<- ggplot(data = in_traitb, aes(x = growth_form, y =C_N)) + 
+  geom_boxplot(aes(fill = growth_form), color = "black",outlier.shape = NA)+ 
+  geom_jitter(width = 0.15, alpha = 0.5, color = "gray")+
+  scale_fill_manual(values = c("lightcoral", "#00E5EE"))+
+  labs(x= "Growth form", y= "Carbon-Nitrogen ratio", fill= "Growth form", title = "n")+
+  annotate("text", x = 1, y = 100, size=5.5, hjust=0.5,label = expression(paste( F["(1,38)"],"   =   7.8"))) +
+  annotate("text", x = 1, y = 90, size=5.5, label = "p = 0.01")+
+  theme_bw()+
+  theme(text = element_text(size = 14,face="bold"), 
+        axis.line = element_line(colour = "black"),
+        panel.border = element_rect(colour = "black", fill=NA, size=1.5),
+        axis.text = element_text(size=12, face= "bold"))+  theme(legend.position = "none")
+b_CN
+```
+
+
+```{r,message=FALSE,warning=FALSE}
+library(patchwork)
+b_intrait_plot<- b_carb+b_nit+b_tannis+b_cel+b_adl+b_hemc_plot+b_cal+b_pot+b_mag+b_mang+b_ph+b_sugars+b_silicon+b_CN
+b_intrait_plot
+
+ggsave(filename="b_intrait_plot.png", plot=b_intrait_plot, device="png",
+       path=path, height=12, width=15, units="in", dpi=500)
+
+```
+
+```{r,message=FALSE, warning=FALSE}
+
+mean_trait<- in_trait %>% group_by(species, wood_bark)%>% 
+  summarise(Carbon= mean(T_C,na.rm = TRUE)/10,                                                          cellulose=mean(cellulose,na.rm=TRUE),
+            Nitrogen= mean(T_N/10,na.rm = TRUE)/10,
+            hemicellulose= mean(hemicellulose,na.rm=TRUE),
+            Tannins= mean(Tannins,na.rm = TRUE),                                                                    ADL=mean(ADL_per,na.rm=TRUE),
+            Calcium=mean(T_Ca, na.rm=TRUE),
+            Potassium= mean(T_K, na.rm=TRUE),
+            Magnesium= mean(T_Mg, na.rm=TRUE),
+            Manganese= mean(T_Mn, na.rm=TRUE),
+            Phosphorous= mean(T_P, narm=TRUE),
+            sugars= mean(T_sugar_per, narm=TRUE),
+            Silicon= mean(T_Si, na.rm= TRUE)
+  )
+
+
+mean_trait$species<- as.factor(mean_trait$species)
+
+df <- mean_trait[order(levels(mean_trait$species)),]
+
+levels(in_trait$species)
+
+# function to calculate mean plus/minus std error
+meanse <- function(x, ...){
+  mean1 <-   signif(round(mean(x, na.rm=T),2), 3)   #calculate mean and round
+  se1 <- signif(round(sd(x, na.rm=T)/sqrt(sum(!is.na(x))), 2),2) # std error - round adding zeros
+  out <- paste(mean1, "$\\pm$", se1)  # paste together mean plus/minus and standard error
+  if (str_detect(out,"NA")) {out="NA"}   # if missing do not add plus/minus
+  return(out)
+}
+in_trait$Nitrogen<- in_trait$T_N/10
+in_trait$Carbon<- in_trait$T_C/10
+# select columns
+# then form grouping variables
+# then calculate summary statistics using function
+t1 <- in_trait %>% dplyr::select(c(species, growth_form, wood_bark,Carbon, Nitrogen, Tannins, ADL_per, cellulose, hemicellulose, T_Ca, T_K,T_Mg, T_Mn,T_P,T_sugar_per,T_Si)) %>%  
+  group_by(species, growth_form, wood_bark) %>%       
+  summarise_all(.funs = meanse)  
+
+t1b<-t1 %>% arrange(factor(species))
+library(readr) # reading in the data
+#library(kableExtra)  # make HTML tables
+library(tidyverse)  # for stacking and selecting
+library(dplyr)
+library(tidyr)
+
+traits_wide <- pivot_wider(mean_trait, names_from = c(wood_bark), values_from = c(Carbon:Silicon))
+traits_wide
+
+```
+
+The initial traits are presented in the Table S1 as the means for each species. 
+
+# join intial traits to the datasheet file
+
+```{r,message=FALSE,warning=FALSE}
+in_datb<- in_dat%>% left_join(traits_wide, by= c("species"))
+```
+
+# Import mass loss data
+
+Here we import the mass loss data for each of the log after being in the field for either of the following times (6 months, 12 months, 18 months and 24 months). The file also have information on the block, mesh size (fine and coarse), the position (ground or suspended) of which each  log belonged to.
+
+After harvest, we had two discs for each of the wood. Here we combine them together and find the mean for the two discs and use them to estimate the wood and bark dry mass at harvest time. 
+
+
+
+```{r,message=FALSE,warning=FALSE}
+dat<-read.csv("Experiment3_harvest_1-4.csv", header = TRUE, sep = ";", quote = "\"",
+               dec = ".", fill = TRUE, comment.char = "",fileEncoding = 'latin1')
+
+summary(dat)
+
+dat$Tag<-as.factor(dat$Tag)
+dat$block<-as.factor(dat$block)
+dat$Harvest<-as.factor(dat$Harvest)
+dat$Time_months<-as.factor(dat$Time_months)
+dat$position<-as.factor(dat$position)
+dat$disck_fresh_weight<-as.numeric(dat$disck_fresh_weight)
+
+summary(dat)
+library(dplyr)
+spc_dens<- dat %>% group_by(block,Tag,Harvest,Time_months,incubation_time,position)%>% 
+  summarize(log_fresh_weight=mean(log_fresh_weight,na.rm = TRUE),
+            wood_weight=mean(wood_weight,na.rm = TRUE),
+            disck_fresh_weight = mean(disck_fresh_weight,na.rm = TRUE),
+            disk_fresh_volume = mean (disk_fresh_volume,na.rm = TRUE),
+            disck_dry_weight = mean (disck_dry_weight,na.rm = TRUE),
+            disck_dry_volume= mean (disck_dry_volume,na.rm = TRUE),
+            Bark_fresh_mass_at_harvest= mean (Bark_fresh_mass_at_harvest,na.rm = TRUE),
+            Bark_fresh_volume_at_harvest= mean (Bark_fresh_volume_at_harvest,na.rm = TRUE),
+            Dry_bark_mass_at_harvest= mean (Dry_bark_mass_at_harvest,na.rm = TRUE),
+            Dry_bark_volume_at_harvest= mean (Dry_bark_volume_at_harvest,na.rm = TRUE),
+  )
+
+spc_dens
+summary(spc_dens)
+spc_dens$bark_mass_fresh<- spc_dens$log_fresh_weight- spc_dens$wood_weight
+spc_dens$wood_weight<- spc_dens$wood_weight+0.1
+spc_dens$disck_fresh_weight<- spc_dens$disck_fresh_weight+0.1
+spc_dens$disck_dry_weight<- spc_dens$disck_dry_weight +0.1
+
+spc_dens$bark_mass_fresh<- spc_dens$bark_mass_fresh+0.1
+spc_dens$Bark_fresh_mass_at_harvest<-spc_dens$Bark_fresh_mass_at_harvest+0.1
+spc_dens$Dry_bark_mass_at_harvest<- spc_dens$Dry_bark_mass_at_harvest+0.1
+```
+
+# Tags present in the initial but missing in the harvest data
+
+```{r,message=FALSE,warning=FALSE}
+mising<- in_dat %>% anti_join(spc_dens, by = "Tag") %>% distinct(Tag)
+
+in_dat %>% anti_join(spc_dens, by = "Tag") %>% distinct(Tag)
+spc_dens%>% anti_join(in_dat, by = "Tag") %>% distinct(Tag)
+
+```
+
+# Final dry mass at harvest 
+
+Calculate the final dry mass of the logs after decomposition using the same formula from Seibold et al., 2021 shown above
+For the last harvest we measured the fresh weight of each log (wood with bark) and then separated the bark and the wood. We then dried the bark and the log separately to get the dry mass. Therefore the logs dry mass mass is the wood + bark dry mass.
+
+```{r,message=FALSE,warning=FALSE}
+spc_dens$f_wood_mass<- (spc_dens$wood_weight/spc_dens$disck_fresh_weight)*spc_dens$disck_dry_weight
+spc_dens$f_bark_mass<- (spc_dens$bark_mass_fresh/spc_dens$Bark_fresh_mass_at_harvest)*spc_dens$Dry_bark_mass_at_harvest
+
+spc_dens$final_mass<-spc_dens$f_wood_mass +spc_dens$f_bark_mass
+
+library(tidyr)
+data_new <- spc_dens                                              
+data_new$final_mass[is.na(data_new$final_mass)] <- data_new$log_fresh_weight[is.na(data_new$final_mass)]  
+#summary(data_new)
+#dim(data_new)
+data_new$Harvest<-as.factor(data_new$Harvest)
+data_new$block<-as.factor(data_new$block)
+#summary(data_new)
+
+```
+
+## Join the harvest data to the initial data file with traits and calculate the percentage mass loss
+
+```{r,message=FALSE,warning=FALSE}
+
+hav_dat<- in_datb%>% left_join(data_new, by= c("Tag"))
+#hav_dat %>% count(Tag) %>% filter(n > 1) 
+#data_new %>% count(Tag) %>% filter(n > 1)
+hav_datb<- hav_dat %>% drop_na(Harvest)
+
+hav_datb$mesh_size<- as.factor(hav_datb$mesh_size)
+hav_datb$Harvest<- as.factor(hav_datb$Harvest)
+hav_datb$Time_months<- as.factor(hav_datb$Time_months)
+
+hav_datb$per_ml<- ((hav_datb$initial_mass-hav_datb$final_mass)/hav_datb$initial_mass)*100
+
+spc_dens2<- hav_datb%>% group_by( Harvest,block, species,growth_form,mesh_size , Tag)%>% 
+  summarize(mean(per_ml))
+# Some logs had a negative mass loss, we now exclude the negative mass loss
+havest_data<- subset(hav_datb, per_ml >0)
+
+```
+
+# Plot the mass loss per growth form per harvest time, per mesh size
+
+
+```{r,message=FALSE,warning=FALSE}
+ml_avg<-hav_datb%>%
+  group_by(growth_form,Time_months,mesh_size,position)%>%
+  summarize(mean_loss=mean(per_ml,na.rm = TRUE),
+            sd=sd(per_ml,na.rm = TRUE),
+            se=sd(per_ml,na.rm = TRUE)/sqrt(n()),
+            
+  )
+ml_avg
+
+
+lt_coarse<- ml_avg[ml_avg$mesh_size %in% c("coarse"), ]
+dim(lt_coarse)
+lt_coarse$Time_months <- factor(lt_coarse$Time_months, levels = c("6 months","12 months","18 months","24 months" ))
+
+lt_coarse_plot<-ggplot(lt_coarse, aes(x = Time_months, y = mean_loss,shape =position, colour=growth_form)) + ylab(NULL) +
+  geom_point(pch=22,size=0, color =("white"))+geom_rect(data=NULL,aes(xmin=1.5,xmax=2.5,ymin=-Inf,ymax=Inf),
+                                                        fill="lightgray", colour = NA, alpha = 0.1) +
+  geom_point(position=position_dodge(0.5),stat="identity", size=2.5)+scale_y_continuous(limits = c(0,100))+
+  geom_errorbar(ymin = lt_coarse$mean_loss - lt_coarse$se, ymax = lt_coarse$mean_loss +  lt_coarse$se, width=0.3, size = 0.5, position=position_dodge(0.5))+
+  xlab(" Incubation time") +
+  ylab("WD mass loss (%)") + scale_colour_manual(values = c("lightcoral", "#00E5EE"))+
+  scale_x_discrete(limits=levels(lt_coarse$Time_months))+
+  theme(axis.line = element_line(colour = "black", size = 0.5),
+        axis.ticks.x=element_line(colour = "black"),
+        axis.ticks.y=element_line(colour = "black"),
+        axis.text = element_text(colour = "black", size = 15),
+        axis.title = element_text(colour = "black", size = 12),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        panel.border = element_rect(fill=NA,color="black", size=0.5, linetype="solid"),
+        panel.background = element_blank(),
+        strip.text = element_text(colour = "black", size = 12),
+        #legend.position = c("bottom"),
+        legend.direction = "vertical", legend.box = "horizontal",
+        legend.position = "none",
+        legend.text=element_text(size=10,face="italic"),
+        legend.background = element_blank(),
+        legend.key.width=unit(0.2,"cm"),
+        legend.key.height=unit(0.2,"cm"))+ ggtitle("Inverterbrates access")+
+  labs(color="Growth form",shape="Position of the WD", size=10)+
+  theme(text=element_text(size=10,  family="serif",face="bold"))+ theme(axis.title = element_text(family = "palatino", size = (12), colour = "black"))+
+  theme(axis.text = element_text(family = "palatino", colour = "black", size = (8)))
+
+#lt_coarse_plot
+
+lt_fine<- ml_avg[ml_avg$mesh_size %in% c("fine"), ]
+dim(lt_fine)
+lt_fine$Time_months <- factor(lt_fine$Time_months, levels = c("6 months","12 months","18 months","24 months" ))
+
+lt_fine_plot<-ggplot(lt_fine, aes(x = Time_months, y = mean_loss,shape =position, colour=growth_form)) + ylab(NULL) +
+  geom_point(pch=22,size=0, color =("white"))+geom_rect(data=NULL,aes(xmin=1.5,xmax=2.5,ymin=-Inf,ymax=Inf),
+                                                        fill="lightgray", colour = NA, alpha = 0.1) +
+  geom_point(position=position_dodge(0.5),stat="identity", size=2.5)+scale_y_continuous(limits = c(0,100))+
+  geom_errorbar(ymin = lt_fine$mean_loss - lt_fine$se, ymax = lt_fine$mean_loss +  lt_fine$se, width=0.3, size = 0.5, position=position_dodge(0.5))+
+  xlab(" Incubation time") +
+  ylab("WD mass loss (%)") + scale_colour_manual(values = c("lightcoral", "#00E5EE"))+
+  scale_x_discrete(limits=levels(lt_fine$Time_months))+
+  theme(axis.line = element_line(colour = "black", size = 0.5),
+        axis.ticks.x=element_line(colour = "black"),
+        axis.ticks.y=element_line(colour = "black"),
+        axis.text = element_text(colour = "black", size = 15),
+        axis.title = element_text(colour = "black", size = 12),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        panel.border = element_rect(fill=NA,color="black", size=0.5, linetype="solid"),
+        panel.background = element_blank(),
+        strip.text = element_text(colour = "black", size = 12),
+        #legend.position = c("bottom"),
+        legend.direction = "vertical", legend.box = "vertical",
+        legend.position = c(0.3,0.73),
+        legend.text=element_text(size=12,face="italic"),
+        legend.background = element_blank(),
+        legend.key.width=unit(0.4,"cm"),
+        legend.key.height=unit(0.4,"cm"))+ ggtitle("Inverterbrates blocked")+
+  labs(color="Growth form",shape="Position of the WD", size=10)+
+  theme(text=element_text(size=10,  family="serif",face="bold"))+ theme(axis.title = element_text(family = "palatino", size = (12), colour = "black"))+
+  theme(axis.text = element_text(family = "palatino", colour = "black", size = (8)))
+#lt_fine_plot
+library(patchwork)
+lian_tr<- lt_fine_plot+lt_coarse_plot
+lian_tr
+ggsave(filename="lian_tr.png", plot=lian_tr, device="png",
+       path=path, height=4, width=7, units="in", dpi=500)
+```
+
+# Decay rates 
+
+All mass loss values per species, mesh size, position, and blocks across the four harvest times were used to calculate the k values.  We use litter fitter package to estimate the decomposition rate (k) using the negative exponential model and the Weibull model of time to 50 % mass loss, respectively.
+
+```{r, message=FALSE, warning=FALSE}
+
+
+hav_datb$incubation_time<- as.numeric(as.character(hav_datb$incubation_time))
+hav_datb$time_yrs<- hav_datb$incubation_time/12
+df2 <- hav_datb %>%
+  filter(hav_datb$per_ml >= 0)
+dim(df2)
+df2 $mass_remaining<- (df2$final_mass)/df2$initial_mass
+df2 $incubation_time<- as.numeric(df2 $incubation_time)
+
+any(is.na(df2 $mass_remaining))
+
+dt<- df2 %>% dplyr::select(species, growth_form, block,position,mesh_size, time_yrs,mass_remaining)
+data_aggregated <- dt %>%
+  group_by(time_yrs, species,growth_form,mesh_size,position,block) %>% # Group by the identifier and time columns
+  summarize(value = mean(mass_remaining, na.rm = TRUE)) %>% # Aggregate (take the mean)
+  ungroup()
+any(is.na(data_aggregated $value))
+
+# Reshape the data for litterfitter
+wood_decomp_wide <-data_aggregated %>%
+  pivot_wider(names_from = time_yrs, values_from = value,names_prefix = "time_",)
+wood_decomp_wide$time_0<- 1
+dim(wood_decomp_wide)
+long_data2 <- wood_decomp_wide %>%
+  pivot_longer( cols = time_0.5:time_0,names_to = "time_yrs", values_to = "mass_remaining") %>%
+  mutate(time_yrs = gsub("time_", "", time_yrs)) #remove "_mass" from species name
+any(is.na(long_data2$mass_remaining))
+
+str(long_data2)
+
+long_data2$time_yrs<- as.numeric(as.character(long_data2$time_yrs))
+
+library(litterfitter)
+library(dplyr)
+library(tibble)
+library(litterfitter)
+library(dplyr)
+library(tibble)
+
+lita<- na.omit(long_data2)
+dim(lita)
+dim(long_data2)
+
+options(na.action = "na.omit")
+
+# turn a list of dataframes into a long dataframe
+list_to_df <- function(mylist){
+  
+  # make a vector of row ids that correspond to the list names
+  rowid.indx <- lapply(mylist, function(x) dim(x)[1])
+  sourceVec.list <- list()
+  for(i in 1:length(rowid.indx)){
+    sourceName <- names(rowid.indx)[i]
+    numRows <- rowid.indx[[i]]
+    sourceVec.list[[i]] <- rep(sourceName, numRows)
+  }
+  rowVec <- unlist(sourceVec.list)
+  
+  # combine into df
+  df <- data.frame(do.call(rbind, mylist))
+  df$source <- rowVec
+  
+  return(df)
+}
+
+
+# calculate decay trajectory fits for each species+size
+Calc_R2<-function(w.fits){
+  
+  pred<-w.fits[['predicted']]
+  mass<-w.fits[['mass']]
+  
+  sstot<-sum((mass - mean(mass))^2)
+  ssres<-sum((pred - mass)^2)
+  r2<-1-(ssres/sstot)
+  
+  return(r2)
+}
+
+
+
+# decay fits
+fit_all_curves<-function(df_in, lita){
+  
+  #df_in <- pmr  #testing stuff
+  
+  #negative expon fit
+  ne_fits <- lapply(split(df_in, factor(df_in$species)),function(x){
+    fit_litter(time = x$time_yrs, 
+               mass.remaining = x$mass_remaining, model = c("neg.exp"), iters = 1000)
+  })
+  #create bootstrap distrib and get the 95% CI
+  boot.ne<-lapply(ne_fits, function(x){
+    bootmat<-bootstrap_parameters(x, nboot=1000) #1st column is param 1, but what is in the 2nd col?
+    #plot(bootmat)
+    mean.k<-mean(bootmat[,1])
+    ci.k<-quantile(bootmat[,1], c(.05, .95))
+    result<-data.frame(mean.k, lower.k = ci.k[[1]], upper.k = ci.k[[2]])
+    return(result)
+  })
+  boot.ne.df <- list_to_df(boot.ne)
+  # from ne model
+  k<-unlist(lapply(ne_fits, function(x) x$optimFit$par))
+  t50<-unlist(lapply(ne_fits, function(x) time_to_prop_mass_remaining(x,threshold.mass=0.5)))
+  neg.exp.aic<-unlist(lapply(ne_fits, function(x) x$fitAICc))
+  ne.r2<-unlist(lapply(ne_fits, function(x) Calc_R2(x)))
+  
+  #weibull fit
+  w.fits <- lapply(split(df_in, factor(df_in$species)), function(x){
+    fit_litter(time = x$time_yrs, 
+               mass.remaining = x$mass_remaining, model = c("weibull"), iters = 1000)
+  })
+  #create bootstrap distrib and get the 95% CI
+  boot.w<-lapply(w.fits, function(x){
+    bootmat<-bootstrap_parameters(x, nboot=1000) #1st and 2nd column are param 1 and 2, but what is in the third col?
+    #plot(bootmat)
+    #plot(bootmat, 2)
+    mean1.beta<-mean(bootmat[,1])
+    ci1<-quantile(bootmat[,1], c(.05, .95))
+    mean2.alpha<-mean(bootmat[,2])
+    ci2<-quantile(bootmat[,2], c(.05, .95))
+    result<-data.frame(mean1.beta, lower1.beta = ci1[[1]], upper1.beta = ci1[[2]], 
+                       mean2.alpha, lower2.alpha = ci2[[1]], upper2.alpha = ci2[[2]])
+    return(result)
+  })
+  boot.w.df <- list_to_df(boot.w)
+  # from weibull model
+  alpha<-unlist(lapply(w.fits, function(x) x$optimFit$par[[2]]))
+  beta<-unlist(lapply(w.fits, function(x) x$optimFit$par[[1]]))
+  w.t50<-unlist(lapply(w.fits, function(x) time_to_prop_mass_remaining(x,threshold.mass=0.50)))
+  w.aic<-unlist(lapply(w.fits, function(x) x$fitAICc))
+  w.r2<-unlist(lapply(w.fits, function(x) Calc_R2(x)))
+  
+  # put everything in a dataframe
+  spdf<-data.frame(k=k,
+                   t50=t50,
+                   ne.aic = neg.exp.aic,
+                   ne.r2 = ne.r2,
+                   boot.ne.df[,c("mean.k", "lower.k", "upper.k")],
+                   alpha = alpha, 
+                   beta = beta,
+                   w.t50 = w.t50,
+                   w.aic = w.aic,
+                   w.r2 = w.r2,
+                   boot.w.df[,c("mean1.beta", "lower1.beta", "upper1.beta", "mean2.alpha", "lower2.alpha", "upper2.alpha")])
+  spdf$species<-rownames(spdf)
+  
+  return(spdf)
+}  
+neg.exp<-litterfitter:::neg.exp
+
+weibull<-litterfitter:::weibull
+
+decayfits<-lita %>%
+  group_by(species,growth_form,mesh_size,position,block) %>%
+  do(data.frame(fit_all_curves(.)))
+
+decayfits
+
+```
+
+# How does decay rates vary between suspended vs ground level logs, lianas vs trees, coarse vs fine mesh size. 
+
+To test this we fit a linear mixed effect model across these treatments using the lme4 package. 
+
+```{r,message=FALSE, warning=FALSE}
+hist(decayfits$k)
+hist(log(decayfits$k)) # Log transformation looks okay.
+dim(decayfits)
+
+mod1_k<- lmer(log(k) ~ 
+                 # main effects
+                 position+ mesh_size + growth_form+
+                 # growth form
+                 growth_form:mesh_size+  growth_form:position+
+                 position:mesh_size + position:mesh_size:growth_form+
+                 (1 | species)+ (1|block),
+               data = decayfits)
+summary(mod1_k)
+#anova(mod1_k)
+
+
+```
+
+```{r,message=FALSE, warning=FALSE}
+r.squaredGLMM(mod1_k)
+AIC(mod1_k)
+logLik(mod1_k)
+
+resids <- resid(mod1_k, type='pearson')
+plot(resids~fitted(mod1_k))
+lines(lowess(resids~fitted(mod1_k)), col='red')
+plot(sqrt(abs(resids))~ fitted(mod1_k))
+lines(lowess(sqrt(abs(resids))~
+               
+               fitted(mod1_k)), col='red')
+
+library(car)
+qqPlot(resids)
+
+```
+
+
+# Plot decay rates across position, for each growth form and mesh size
+
+We plot the estimated values extracted from the above model and a also calculate the 95% confidence intervals for these estimates using the emmeans package. 
+
+```{r,message=FALSE, warning=FALSE}
+library(emmeans)
+library(ggplot2)
+
+means_k <- emmeans(
+  mod1_k,
+  ~ growth_form * mesh_size * position
+)
+
+# Estimates and confidence intervals on the log scale
+fig1_data <- as.data.frame(
+  confint(means_k, type = "link")
+)
+
+# Back-transform to the k scale
+fig1_data$pred_k <- exp(fig1_data$emmean)
+fig1_data$lower <- exp(fig1_data$lower.CL)
+fig1_data$upper <- exp(fig1_data$upper.CL)
+
+#  Separate the model estimates by position
+fig1_ground_data <- filter(fig1_data, position == "ground")
+fig1_suspended_data <- filter(fig1_data, position == "suspended")
+
+
+#  Ground panel
+fig1_ground_data$mesh_size <- factor(
+  fig1_ground_data$mesh_size,
+  levels = c( "coarse","fine"),
+  labels = c( "Coarse mesh","Fine mesh")
+)
+
+
+fig1_ground <- ggplot(
+  fig1_ground_data,
+  aes(
+    y = mesh_size, x = pred_k,
+    fill = growth_form, group = growth_form
+  )
+) +
+  geom_errorbarh(
+    aes(xmin = lower, xmax = upper),
+    position = position_dodge(width = 0.4),
+    width = 0.12, linewidth = 0.8
+  ) +
+  geom_point(
+    shape = 21, size = 3.0,
+    position = position_dodge(width = 0.4)
+  ) +scale_x_continuous(limits = c(0,2.3))+
+  scale_fill_manual(
+    values = c(trees ="#0072B2" , lianas = "brown3")
+  ) +
+  labs(
+    title = "(b) Ground",
+    y = "Mesh size", 
+    #y = "Decay rate (k)",
+    fill = "Growth form"
+  ) + labs(x = expression("Decay rate (" * k * " " * yr^{-1} * ")"))+
+  theme_classic(base_size = 14) +
+ theme(
+  legend.position = "none",
+  legend.background = element_blank(),
+  legend.key.size = grid::unit(0.3, "cm"),
+  legend.text = element_text(size = 9),
+  legend.title = element_text(size = 10),
+  plot.title = element_text(face = "bold", size = 12),
+  axis.title.y = element_blank()
+)
+
+fig1_ground
+
+
+# 3. Suspended panel
+fig1_suspended_data$mesh_size <- factor(
+  fig1_suspended_data$mesh_size,
+  levels = c( "coarse","fine"),
+  labels = c( "Coarse mesh","Fine mesh")
+)
+fig1_suspended <- ggplot(
+  fig1_suspended_data,
+  aes(
+    y = mesh_size, x = pred_k,
+    fill = growth_form, group = growth_form
+  )
+) +
+  geom_errorbarh(
+    aes(xmin = lower, xmax = upper),
+    position = position_dodge(width = 0.4),
+    width = 0.12, linewidth = 0.8
+  ) +
+  geom_point(
+    shape = 21, size = 3.0,
+    position = position_dodge(width = 0.4)
+  ) + scale_x_continuous(limits = c(0,2.3))+
+  scale_fill_manual(
+    values = c(trees ="#0072B2" , lianas = "brown3")
+  ) +
+  labs(
+    title = "(a) Suspended",
+    y = "Mesh size", 
+    #y = "Decay rate (k)",
+    fill = "Growth form"
+  ) + labs(x = expression("Decay rate ("  * k * " " * yr^{-1} * ")"))+
+  theme_classic(base_size = 14) +
+  theme(
+    legend.position = c(0.8,0.8),
+    plot.title = element_text(face = "bold", size = 12)
+  )
+
+fig1_suspended
+
+
+# 4. Save the panels separately
+ggsave(
+  "Figure_1_ground.png", fig1_ground,
+  width = 5, height = 5, dpi = 300
+)
+
+
+#ggsave(filename="fig1.png", plot=fig1, device="png",
+   #    path=path, height=5, width=5, units="in", dpi=500)
+```
+
+# Position effect 
+
+Here we aim to examine how the vertical position of log is affecting the decay rates. To test this we use the ratio of decay rates. Ground decay rates/suspended decay rates.
+
+```{r,message=FALSE, warning=FALSE}
+library(emmeans)
+
+# 1. Estimate log(k) for each position
+# Replace mod_k_trt with your treatment model's name
+position_means <- emmeans(
+  mod1_k,
+  ~ position | growth_form * mesh_size
+)
+
+# Check that ground appears before suspended
+position_means
+
+# 2. Ground minus suspended on the log scale
+position_contrasts <- contrast(
+  position_means,
+  method = list("Ground / suspended" = c(1, -1))
+)
+
+# 3. Extract estimates and confidence intervals
+position_results <- as.data.frame(
+  confint(position_contrasts, type = "link", adjust = "none")
+)
+
+# 4. Convert to ratios and percentage differences
+position_results$ratio <- exp(position_results$estimate)
+position_results$ratio_lower <- exp(position_results$lower.CL)
+position_results$ratio_upper <- exp(position_results$upper.CL)
+
+position_results$percent_higher <- 100 * (position_results$ratio - 1)
+
+position_results
+
+
+library(ggplot2)
+
+library(ggplot2)
+
+# 1. Prepare data
+fig_data <- as.data.frame(position_results)
+
+fig_data$growth_form <- factor(
+  fig_data$growth_form,
+  levels = c("trees", "lianas"),
+  labels = c("Trees", "Lianas")
+)
+
+fig_data$mesh_size <- factor(
+  fig_data$mesh_size,
+  levels = c( "coarse","fine"),
+  labels = c("Coarse mesh","Fine mesh" )
+)
+
+# 2. Plot all estimates in one panel
+position_fig <- ggplot(
+  fig_data,
+  aes(
+    x = mesh_size, y = ratio,
+    fill = growth_form, group = growth_form
+  )
+) +
+  geom_hline(
+    yintercept = 1, linetype = "dashed", color = "grey50"
+  ) +
+  geom_errorbar(
+    aes(ymin = ratio_lower, ymax = ratio_upper),
+    position = position_dodge(width = 0.5),
+    width = 0.12, linewidth = 0.8
+  ) +
+  geom_point(
+    shape = 21, size = 3, stroke = 1,
+    position = position_dodge(width = 0.5)
+  ) +
+  coord_flip() +
+  scale_fill_manual(
+    values = c(Trees ="#0072B2" , Lianas = "brown3")
+  ) +
+  scale_y_continuous(
+    breaks = 1:6,
+    expand = expansion(mult = c(0.05, 0.1))
+  ) +
+  labs(
+    x = NULL,
+    y = "Decay-rate ratio: ground / suspended",
+    fill = "Growth form"
+  ) + ggtitle("(c) Position effect")+
+  theme_classic(base_size = 14) +
+  theme(
+  legend.position = "none",
+  legend.background = element_blank(),
+  legend.key.size = grid::unit(0.3, "cm"),
+  legend.text = element_text(size = 9),
+  legend.title = element_text(size = 10),
+  plot.title = element_text(face = "bold", size = 12)
+)
+position_fig
+
+# 3. Save
+ggsave(
+  "Ground_vs_suspended.png", position_fig,
+  width = 7, height = 4, dpi = 300, path = path
+)
+
+```
+```{r,message=FALSE, warning=FALSE}
+fig_general<- fig1_suspended+fig1_ground+ position_fig
+fig_general
+
+ggsave(
+  "fig_general.png", fig_general,
+  width = 13, height = 5, dpi = 300, path = path
+)
+```
+
+
+# Mesh effect/ Invertebrate effect 
+
+```{r,message=FALSE, warning=FALSE}
+library(emmeans)
+library(dplyr)
+library(ggplot2)
+
+# 1. Estimated log(k) for each mesh treatment
+emm_k <- emmeans(
+  mod1_k,
+  ~ mesh_size | position * growth_form
+)
+
+# 2. Define coarse minus fine on the log scale
+mesh_levels <- unique(as.character(as.data.frame(emm_k)$mesh_size))
+print(mesh_levels)
+
+
+stopifnot(
+  length(mesh_levels) == 2,
+  setequal(mesh_levels, c("coarse", "fine"))
+)
+
+weights <- ifelse(mesh_levels == "coarse", 1, -1)
+
+mesh_contrasts <- contrast(
+  emm_k,
+  method = list("Coarse / fine" = weights),
+  by = c("position", "growth_form")
+)
+
+# 3. Extract contrasts and confidence intervals
+plot_data <- as.data.frame(
+  confint(mesh_contrasts, type = "link", adjust = "none")
+)
+
+lower_name <- intersect(c("lower.CL", "asymp.LCL"), names(plot_data))
+upper_name <- intersect(c("upper.CL", "asymp.UCL"), names(plot_data))
+
+growth_colors <- c(
+  trees = "#0072B2",
+  lianas = "brown3"
+)
+# Calculate ratios and confidence intervals
+plot_data <- plot_data |>
+  mutate(
+    ratio = exp(estimate),
+    lower = exp(.data[[lower_name]]),
+    upper = exp(.data[[upper_name]]),
+    group = paste(growth_form, position, sep = " / ")
+  )
+
+plot_data$group <- factor(
+  plot_data$group,
+  levels = rev(c(
+    "trees / ground", "lianas / ground",
+    "trees / suspended", "lianas / suspended"
+  ))
+)
+
+# Open circles for ground; filled circles for suspended
+fig2 <- ggplot(
+  plot_data,
+  aes(x = ratio, y = position, colour = growth_form, group = growth_form)
+) +
+  geom_vline(
+    xintercept = 1, linetype = "dashed", color = "grey50"
+  ) +geom_point(
+    aes(shape = position),position = position_dodge(width = 0.5),
+    size = 3.5, stroke = 1
+  ) + guides(shape="none")+
+  geom_errorbarh(
+    aes(xmin = lower, xmax = upper),
+    position = position_dodge(width = 0.5),
+    width = 0.12, linewidth = 0.8
+  ) +
+  scale_colour_manual(
+    values = c(trees ="#0072B2" , lianas = "brown3"))+
+  labs(
+    x = "Decay-rate ratio (coarse mesh / fine mesh)",
+    y = "Wood position", color = "Growth form", shape = "Position"
+  ) +
+  theme_bw(base_size = 12) +
+theme( axis.text = element_text(size = 12),
+       axis.title = element_text(size = 14, face = "bold"),
+  panel.grid.major = element_blank(),
+  panel.grid.minor = element_blank(),
+  legend.position = c(0.6, 0.8),
+  legend.box = "horizontal"
+)
+
+fig2
+
+ggsave(filename="fig2.png", plot=fig2, device="png",
+       path=path, height=5, width=6, units="in", dpi=500)
+
+
+```
+
+# How do the xylem and bark traits affect decomposition rates?
+
+To test this we start by characterizing the initial xylem and bark traits for both liana and tree wood using the PCA. We used the principal component analysis (PCA) using the 14 measured traits. We first scaled all trait values to have a mean of zero and standard deviation of one before using the “Pricomp” function in base R.  Consequently, the first and second PCA axis of both xylem and bark traits was use to represent the xylem and bark traits respectively. 
+
+
+```{r,message=FALSE, warning=FALSE}
+#remove.packages("irlba")
+#install.packages("irlba")
+library(irlba)
+library(FactoMineR)
+library(factoextra)
+library(clusterSim) 
+library(ggcorrplot)
+#library(FactoMineR)
+library(ggplot2)
+library(ggrepel)
+library(reshape2)
+
+decayfits_traits<- decayfits%>% left_join(traits_wide, by= c("species"))
+decayfits_traitsb<- decayfits_traits%>% left_join(spc_dens_wdbark, by= c("species"))
+mburu2 <- decayfits_traitsb[!apply(decayfits_traitsb[,c( "species","mesh_size", "growth_form",
+                                       "avg_density","avg_brk_thickness",
+                                       "Nitrogen_wood", "Carbon_wood", "cellulose_wood", "hemicellulose_wood",
+                                       "Tannins_wood","Calcium_wood","Potassium_wood", "Magnesium_wood","Manganese_wood",
+                                       "Phosphorous_wood","sugars_wood", "Carbon_bark", "Nitrogen_bark",
+                                       "cellulose_bark", "hemicellulose_bark","ADL_bark","Tannins_bark","Calcium_bark",
+                                       "Potassium_bark", "Magnesium_bark","Manganese_bark","Phosphorous_bark",
+                                       "sugars_bark","Silicon_wood","Silicon_bark")], 1, anyNA),]
+dim(mburu2) 
+
+mburu2$C_N<- mburu2$Carbon_wood/mburu2$Nitrogen_wood
+mburu2$lig_N<- mburu2$ADL_wood/mburu2$Nitrogen_wood
+mburu2$C_N_bark<- mburu2$Carbon_bark/mburu2$Nitrogen_bark
+mburu2$lig_N_bark<- mburu2$ADL_bark/mburu2$Nitrogen_bark
+
+dim(mburu2)
+pcn<- ungroup(mburu2) %>% dplyr::select(C_N,lig_N,Carbon_wood, Nitrogen_wood, cellulose_wood, hemicellulose_wood, 
+                                        ADL_wood,Tannins_wood,Calcium_wood, Potassium_wood,Magnesium_wood,
+                                        Manganese_wood,Phosphorous_wood,sugars_wood,Silicon_wood, avg_density)
+
+dim(pcn)
+
+
+wdpca<- prcomp(pcn, scale=TRUE)
+
+
+
+
+pca_wd <- PCA(mburu2[ ,c("growth_form","C_N","lig_N", "ADL_wood", "Tannins_wood", "hemicellulose_wood", "Nitrogen_wood","Carbon_wood","cellulose_wood","Calcium_wood","Potassium_wood","Magnesium_wood", "Manganese_wood", "Phosphorous_wood", "sugars_wood","Silicon_bark","avg_density")],scale.unit = TRUE, quali.sup = c(1:1), graph = FALSE)
+
+names(mburu2)
+summary(pca_wd)
+plot.PCA(pca_wd)
+
+# extract pc scores for first two component and add to dat dataframe
+mburu2$pc1_wood <- pca_wd$ind$coord[, 1] # indexing the first column
+mburu2$pc2_wood <- pca_wd$ind$coord[, 2]  # indexing the second column
+pca_vars_wd <- pca_wd$var$coord %>% data.frame
+pca_vars_wd $vars <- rownames(pca_vars_wd )
+pca_vars_wd_m <- melt(pca_vars_wd, id.vars = "vars")
+
+xlim_shared <- range(c(mburu2$pc1_wood*-1, mburu2$pc1_bark))
+ylim_shared <- range(c(mburu2$pc2_wood*-1, mburu2$pc2_bark))
+
+
+
+
+pca_brk<- PCA(mburu2[ ,c("growth_form","C_N_bark", "lig_N_bark","ADL_bark", "Tannins_bark", "hemicellulose_bark", "Nitrogen_bark","Carbon_bark","cellulose_bark","Calcium_bark","Potassium_bark","Magnesium_bark", "Manganese_bark", "Phosphorous_bark", "sugars_bark","Silicon_bark","avg_brk_thickness")],scale.unit = TRUE, quali.sup = c(1:1), graph = FALSE)
+
+#summary(pca_brk)
+plot.PCA(pca_brk)
+
+library(reshape2)
+# extract pc scores for first two component and add to dat dataframe
+mburu2$pc1_bark <- pca_brk$ind$coord[, 1] # indexing the first column
+mburu2$pc2_bark <- pca_brk$ind$coord[, 2]  # indexing the second column
+pca_vars_brk <- pca_brk$var$coord %>% data.frame
+
+pca_vars_brk$vars <- rownames(pca_vars_brk)
+
+pca_vars_brk.m <- melt(pca_vars_brk, id.vars = "vars")
+
+pca_brk$var$coord["Nitrogen_bark", "Dim.1"]
+pca_wd$var$coord["Nitrogen_wood", "Dim.1"]
+
+
+```
+
+```{r,message=FALSE, warning=FALSE}
+# --- Your labels (15 items) ---
+wd_labels <- c(
+  "C:N","Lignin:N","Lignin", "Condensed tannins", "Hemicellulose",
+  "N", "C", "Cellulose", "Ca", "K", "Mg", "Mn", "P", "Sugars", "Si","density"
+)
+
+# --- Shared scaling factors (same for wood + bark) ---
+arrow_scale <- 5
+label_scale <- 6
+
+# --- Shared axis limits (same for wood + bark) ---
+xlim_shared <- c(-label_scale, label_scale)
+ylim_shared <- c(-label_scale, label_scale)
+
+# --- Corrected wood PCA plot ---
+wd_pcaplot <- ggplot(data = mburu2,
+                     aes(x = pc1_wood , y = pc2_wood )) +
+  geom_hline(yintercept = 0, lty = 2) +
+  geom_vline(xintercept = 0, lty = 2) +
+  geom_point(alpha = 0.5, size = 3, aes(colour = growth_form)) +
+  scale_colour_manual(values = c("brown3", "#0072B2")) +
+  
+  # --- PCA arrows (scaled consistently) ---
+  geom_segment(
+    data = pca_vars_wd,
+    aes(x = 0, y = 0,
+        xend = Dim.1 * arrow_scale ,
+        yend = Dim.2 * arrow_scale ),
+    arrow = arrow(length = unit(0.025, "npc"), type = "open"),
+    lwd = 0.7, colour = "gray"
+  ) +
+  
+  # --- PCA labels (your exact labels) ---
+  geom_text_repel(
+    data = pca_vars_wd,
+    aes(x = Dim.1 * label_scale ,
+        y = Dim.2 * label_scale ,
+        label = wd_labels),
+    size = 2.7, fontface = "bold",
+    min.segment.length = Inf,
+    max.overlaps = Inf,
+    segment.size = 0.2
+  ) +
+  
+  xlab("PC1 31.31%") +
+  ylab("PC2 14.51%") +
+  coord_equal() +
+  
+  # --- Identical axis limits (critical for alignment) ---
+  xlim(xlim_shared) +
+  ylim(ylim_shared) +
+  
+  theme_minimal() +
+  theme(
+    legend.position = c(0.2, 0.9),
+    legend.key.size = grid::unit(0.3, "cm"),
+  legend.spacing.y = grid::unit(0.05, "cm"),
+  legend.box.spacing = grid::unit(0, "cm"),
+  legend.margin = margin(0, 0, 0, 0),
+    text = element_text(size = 10, face = "bold"),
+    panel.background = element_blank(),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.line = element_line(colour = "black"),
+    panel.border = element_rect(colour = "black", fill = NA, size = 1.5),
+    plot.title = element_text(size = 10),
+    plot.margin = margin(10, 10, 10, 10)
+  ) +
+  labs(colour = "Growth form", title = "Xylem traits")
+
+# --- Your labels (15 items) ---
+brk_labels <- c(
+  "C:N","Lignin:N","Lignin","Condensed tannins","Hemicellulose",
+  "N","C","Cellulose","Ca","K","Mg","Mn","P","Sugars","Si","Bark thickness"
+)
+
+# --- Shared scaling factors (same for wood + bark) ---
+arrow_scale <- 5
+label_scale <- 6
+
+# --- Shared axis limits (same for wood + bark) ---
+xlim_shared <- c(-label_scale, label_scale)
+ylim_shared <- c(-label_scale, label_scale)
+
+# --- Corrected bark PCA plot ---
+brk_pcaplot <- ggplot(data = mburu2, aes(x = pc1_bark, y = pc2_bark)) +
+  geom_hline(yintercept = 0, lty = 2) +
+  geom_vline(xintercept = 0, lty = 2) +
+  geom_point(alpha = 0.5, size = 3, aes(colour = growth_form)) +
+  scale_colour_manual(values = c("brown3", "#0072B2")) +
+  
+  # --- PCA arrows (scaled consistently) ---
+  geom_segment(
+    data = pca_vars_brk,
+    aes(x = 0, y = 0,
+        xend = Dim.1 * arrow_scale,
+        yend = Dim.2 * arrow_scale),
+    arrow = arrow(length = unit(0.025, "npc"), type = "open"),
+    lwd = 0.7, colour = "gray"
+  ) +
+  
+  # --- PCA labels (your exact labels) ---
+  geom_text_repel(
+    data = pca_vars_brk,
+    aes(x = Dim.1 * label_scale,
+        y = Dim.2 * label_scale,
+        label = brk_labels),
+    size = 2.7, fontface = "bold",
+    min.segment.length = Inf,
+    max.overlaps = Inf,
+    segment.size = 0.2
+  ) +
+  
+  xlab("PC1 26.79%") +
+  ylab("PC2 19.25%") +
+  coord_equal() +
+  
+  # --- Identical axis limits (critical for alignment) ---
+  xlim(xlim_shared) +
+  ylim(ylim_shared) +
+  
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    text = element_text(size = 10, face = "bold"),
+    panel.background = element_blank(),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.line = element_line(colour = "black"),
+    panel.border = element_rect(colour = "black", fill = NA, size = 1.5),
+    plot.title = element_text(size = 10),
+    plot.margin = margin(10, 10, 10, 10)
+  ) +
+  labs(title = "Bark traits")
+
+pcaplot <- wd_pcaplot + brk_pcaplot + 
+  plot_layout(ncol = 2, widths = c(1,1))
+ggsave(filename="pcaplot_3.png", plot=pcaplot, device="png",
+       path=path, height=5, width=8, units="in", dpi=500)
+```
+
+#  Traits effect on decomposition 
+
+Here we fit two models, one for xylem traits and one for bark traits to test how each of the trait influences wood decomposition across all treatments.
+
+
+```{r,message=FALSE, warning=FALSE}
+#Check for correlation between xylem and bark traits PC1
+cor(
+  mburu2$pc1_bark, mburu2$pc1_wood,
+  use = "complete.obs"
+)
+
+mod2_k_xylem<- lmer(log(k) ~ 
+                 # main effects
+                 position+ mesh_size + pc1_wood+
+                 position:mesh_size +position:pc1_wood+
+                mesh_size:pc1_wood+ position:mesh_size:pc1_wood+
+                (1 | species)+ (1|block),
+               data = mburu2)
+summary(mod2_k_xylem)
+anova(mod2_k_xylem)
+
+mod2_k_bark<- lmer(log(k) ~ 
+                 # main effects
+                 position+ mesh_size + pc1_bark+
+                 position:mesh_size +position:pc1_bark+
+                mesh_size:pc1_bark+ position:mesh_size:pc1_bark+
+                (1 | species)+ (1|block),
+               data = mburu2)
+summary(mod2_k_bark)
+anova(mod2_k_bark)
+```
+
+```{r}
+r.squaredGLMM(mod2_k_xylem)
+AIC(mod2_k_xylem)
+logLik(mod2_k_xylem)
+
+resids <- resid(mod2_k_xylem, type='pearson')
+plot(resids~fitted(mod2_k_xylem))
+lines(lowess(resids~fitted(mod2_k_xylem)), col='red')
+plot(sqrt(abs(resids))~ fitted(mod2_k_xylem))
+lines(lowess(sqrt(abs(resids))~
+               
+               fitted(mod2_k_xylem)), col='red')
+
+library(car)
+qqPlot(resids)
+```
+
+
+```{r}
+r.squaredGLMM(mod2_k_bark)
+AIC(mod2_k_bark)
+logLik(mod2_k_bark)
+
+resids <- resid(mod2_k_bark, type='pearson')
+plot(resids~fitted(mod2_k_bark))
+lines(lowess(resids~fitted(mod2_k_bark)), col='red')
+plot(sqrt(abs(resids))~ fitted(mod2_k_bark))
+lines(lowess(sqrt(abs(resids))~
+               
+               fitted(mod2_k_bark)), col='red')
+
+library(car)
+qqPlot(resids)
+```
+
+
+# Graphical presentation of how bark and xylem traits affect decomposition rates for suspended and ground logs in the presence and absence of invertebrates. 
+
+All this is based on the models above. We plot the raw decomposition values points and show the model prediction curve. Since the response variable in the model was log(k), we have to convert the prediction bck to the original scale. 
+
+```{r,message=FALSE,warning=FALSE}
+################################
+library(lme4)
+library(emmeans)
+library(dplyr)
+library(ggplot2)
+ 
+df <- subset(mburu2, !is.na(position) & position != "")
+df <- droplevels(df)
+
+# Check the model formula
+formula(mod2_k_xylem)
+
+# Use the data and factor levels from the fitted model
+df_xylem <- model.frame(mod2_k_xylem)
+
+# 3. Create a fresh prediction grid
+newdat_xylem <- expand.grid(
+  pc1_wood = seq(
+    min(df_xylem$pc1_wood),
+    max(df_xylem$pc1_wood),
+    length.out = 100
+  ),
+  position = levels(df_xylem$position),
+  mesh_size = levels(df_xylem$mesh_size)
+)
+
+# Explicitly preserve the fitted factor levels
+newdat_xylem$position <- factor(
+  newdat_xylem$position, levels = levels(df_xylem$position)
+)
+
+newdat_xylem$mesh_size <- factor(
+  newdat_xylem$mesh_size, levels = levels(df_xylem$mesh_size)
+)
+
+#Predict decay rate
+newdat_xylem$pred_k <- exp(
+  predict(mod2_k_xylem, newdata = newdat_xylem, re.form = NA)
+)
+# Bootstrap confidence intervals
+set.seed(123)
+
+boot_predictions <- bootMer(
+  mod2_k_xylem,
+  FUN = function(model) {
+    exp(predict(model, newdata = newdat_xylem, re.form = NA))
+  },
+  nsim = 1000, type = "parametric", use.u = FALSE
+)
+
+newdat_xylem$lower <- apply(
+  boot_predictions$t, 2, quantile, probs = 0.025, na.rm = TRUE
+)
+newdat_xylem$upper <- apply(
+  boot_predictions$t, 2, quantile, probs = 0.975, na.rm = TRUE
+)
+
+# Inspect bootstrap failures, if any
+print(attr(boot_predictions, "bootFail"))
+print(attr(boot_predictions, "boot.fail.msgs"))
+
+# 4. Test each slope against zero
+wood_slopes <- emtrends(
+  mod2_k_xylem, ~ position * mesh_size, var = "pc1_wood"
+)
+
+slope_tests <- as.data.frame(
+  summary(
+    wood_slopes, infer = c(TRUE, TRUE),
+    null = 0, adjust = "holm"
+  )
+)
+
+slope_tests <- slope_tests |>
+  mutate(
+    significance = if_else(
+      p.value < 0.05, "Significant", "Not significant"
+    )
+  )
+
+print(slope_tests)
+
+# Add significance labels to the prediction grid
+newdat_xylem <- left_join(
+  newdat_xylem,
+  dplyr::select(slope_tests, position, mesh_size, significance),
+  by = c("position", "mesh_size")
+)
+
+
+# Separate observed and predicted data by position
+df_ground <- filter(df, position == "ground")
+xylem_pred_ground <- filter(newdat_xylem, position == "ground")
+
+df_suspended <- filter(df, position == "suspended")
+xylem_pred_suspended <- filter(newdat_xylem, position == "suspended")
+
+
+# Plot ground wood
+
+xylem_point_colour_scale <- scale_colour_gradient2(
+  low = "dodgerblue4",
+  mid = "ivory1",
+  high = "olivedrab",
+  midpoint = 0,
+  name = "PC1",
+  guide= "none"
+)
+library(grid)
+cols <- colorRampPalette(c("dodgerblue4", "ivory1", "olivedrab"))(200)
+grad_matrix <- matrix(cols, nrow = 1)  # 1 row, many columns → horizontal
+
+grad <- rasterGrob(
+  grad_matrix,
+  width = unit(1, "npc"), height = unit(1, "npc"),
+  interpolate = TRUE
+)
+
+xylem_fig_ground <- ggplot() +
+  geom_ribbon(
+    data = xylem_pred_ground,
+    aes(
+      x = pc1_wood, ymin = lower, ymax = upper,
+      fill = mesh_size, group = mesh_size
+    ),
+    alpha = 0.05
+  ) +
+  geom_point(
+    data = df_ground,
+    aes(x = pc1_wood, y = k, color = growth_form),
+    alpha = 0.8, size = 1.5
+  ) +
+  scale_color_manual(
+    name = "Growth form",
+    values = c(trees = "#0072B2", lianas = "brown3"),
+    labels = c(trees = "Trees", lianas = "Lianas")
+  ) +
+  ggnewscale::new_scale_colour() +
+  geom_line(
+    data = xylem_pred_ground,
+    aes(
+      x = pc1_wood, y = pred_k, color = mesh_size,
+      group = mesh_size, linetype = significance,
+      linewidth = significance
+    )
+  ) + #scale_y_continuous(limits = c(0.0,5.5))+
+  guides(linetype= "none")+
+  scale_color_manual(values = c("black", "darkorange")) +
+  scale_fill_manual(values = c("black", "darkorange")) +
+  scale_linetype_manual(
+    name = "PC1 slope",
+    values = c("Significant" = "solid", "Not significant" = "dashed"),
+    limits = c("Significant", "Not significant"),
+    drop = FALSE
+  ) +
+  scale_linewidth_manual(
+    values = c("Significant" = 1.4, "Not significant" = 0.8),
+    guide = "none"
+  ) +
+  labs(
+    title = "Ground",
+    x = "Xylem traits PC1",
+    #y = "Decay rate (k)",
+    color = "Mesh size", fill = "Mesh size"
+  ) +labs(y = expression("Decay rate (" * k * " " * yr^{-1} * ")"))+
+  theme_bw(base_size = 14) +
+  theme(
+  panel.grid.major = element_blank(),
+  panel.grid.minor = element_blank(),
+  legend.position = c(0.7, 0.7),
+  legend.box = "vertical",
+  legend.key.size = unit(0.4, "cm"),
+  legend.spacing.y = unit(0.1, "cm")
+)+
+  theme(
+    #legend.position = "none",
+    plot.title = element_text(face = "bold")
+  )+
+  annotation_custom(
+    grad,
+    xmin = -2.5, xmax = 2.5,          # full x range
+    ymin = -0.1, ymax = 0.0          # just below the axis
+  ) +
+  # Add labels with arrows
+  annotate("text", x = -4, y = 0,
+           label = "High N  ←", hjust = 0, colour = "dodgerblue4", size = 4) +
+  annotate("text", x = 4.5, y = 0,
+           label = "→  High density", hjust = 1, colour = "olivedrab", size = 4)
+
+
+xylem_fig_ground
+
+
+#  Plot suspended wood
+xylem_fig_suspended <- ggplot() +
+  geom_ribbon(
+    data = xylem_pred_suspended,
+    aes(
+      x = pc1_wood, ymin = lower, ymax = upper,
+      fill = mesh_size, group = mesh_size
+    ),
+    alpha = 0.05
+  ) +
+  geom_point(
+    data = df_suspended,
+    aes(x = pc1_wood, y = k, color = growth_form),
+    alpha = 0.8, size = 1.5
+  ) +
+  scale_color_manual(
+    name = "Growth form",
+    values = c(trees = "#0072B2", lianas = "brown3"),
+    labels = c(trees = "Trees", lianas = "Lianas")
+  ) +
+  ggnewscale::new_scale_colour() +
+  geom_line(
+    data = xylem_pred_suspended,
+    aes(
+      x = pc1_wood, y = pred_k, color = mesh_size,
+      group = mesh_size, linetype = significance,
+      linewidth = significance
+    )
+  ) +#scale_y_continuous(limits = c(0.0,5))+
+  scale_color_manual(values = c("black", "darkorange")) +
+  scale_fill_manual(values = c("black", "darkorange")) +
+  scale_linetype_manual(
+    name = "PC1 slope",
+    values = c("Significant" = "solid", "Not significant" = "dashed"),
+    limits = c("Significant", "Not significant"),
+    drop = FALSE, guide = "none"
+  ) +
+  scale_linewidth_manual(
+    values = c("Significant" = 1.4, "Not significant" = 0.8),
+    guide = "none"
+  ) +
+  labs(
+    title = "Suspended",
+    x = "Xylem traits PC1", 
+    #y = "Decay rate (k)",
+    color = "Mesh size", fill = "Mesh size"
+  ) +labs(y = expression("Decay rate (" * k * " " * yr^{-1} * ")"))+
+  theme_bw(base_size = 14) +
+  theme(
+    legend.position = "none",
+    legend.direction = "vertical",
+     legend.box = "vertical",
+    plot.title = element_text(face = "bold")
+  ) +
+  theme(
+  panel.grid.major = element_blank(),
+  panel.grid.minor = element_blank(),
+  #legend.position = c(0.6, 0.2),
+  #legend.box = "horizontal"
+)+
+  annotation_custom(
+    grad,
+    xmin = -2.5, xmax = 2.5,          # full x range
+    ymin = -0.1, ymax = 0.0          # just below the axis
+  ) +
+  # Add labels with arrows
+  annotate("text", x = -4, y = 0,
+           label = "High N  ←", hjust = 0, colour = "dodgerblue4", size = 4) +
+  annotate("text", x = 4.5, y = 0,
+           label = "→  High density", hjust = 1, colour = "olivedrab", size = 4)
+
+xylem_fig_suspended
+
+
+```
+
+ 
+```{r,message=FALSE, warning=FALSE}
+library(lme4)
+library(emmeans)
+library(dplyr)
+library(ggplot2)
+
+# Check the model formula
+formula(mod2_k_bark)
+
+# Use the data and factor levels from the fitted model
+df_bark<- model.frame(mod2_k_bark)
+
+# Create a fresh prediction grid
+newdat_bark <- expand.grid(
+  pc1_bark = seq(
+    min(df_bark$pc1_bark),
+    max(df_bark$pc1_bark),
+    length.out = 100
+  ),
+  position = levels(df_bark$position),
+  mesh_size = levels(df_bark$mesh_size)
+)
+
+# Explicitly preserve the fitted factor levels
+newdat_bark$position <- factor(
+  newdat_bark$position, levels = levels(df_bark$position)
+)
+
+newdat_bark$mesh_size <- factor(
+  newdat_bark$mesh_size, levels = levels(df_bark$mesh_size)
+)
+
+
+newdat_bark$pred_k <- exp(
+  predict(mod2_k_bark, newdata = newdat_bark, re.form = NA)
+)
+
+
+#  Bootstrap confidence intervals
+set.seed(123)
+
+boot_bark <- bootMer(
+  mod2_k_bark,
+  FUN = function(model) {
+    exp(predict(model, newdata = newdat_bark, re.form = NA))
+  },
+  nsim = 1000, type = "parametric", use.u = FALSE
+)
+
+newdat_bark$lower <- apply(
+  boot_bark$t, 2, quantile, probs = 0.025, na.rm = TRUE
+)
+
+newdat_bark$upper <- apply(
+  boot_bark$t, 2, quantile, probs = 0.975, na.rm = TRUE
+)
+
+# Inspect bootstrap failures, if any
+print(attr(boot_bark, "bootFail"))
+print(attr(boot_bark, "boot.fail.msgs"))
+
+
+# Test bark slopes against zero
+bark_slopes <- emtrends(
+  mod2_k_bark, ~ position * mesh_size, var = "pc1_bark"
+)
+
+bark_tests <- as.data.frame(
+  summary(
+    bark_slopes, infer = c(TRUE, TRUE),
+    null = 0, adjust = "holm"
+  )
+)
+
+bark_tests <- bark_tests |>
+  mutate(
+    significance = if_else(
+      p.value < 0.05, "Significant", "Not significant"
+    )
+  )
+
+print(bark_tests)
+
+newdat_bark <- left_join(
+  newdat_bark,
+ dplyr::select(bark_tests, position, mesh_size, significance),
+  by = c("position", "mesh_size")
+)
+
+
+# Separate data by position
+df_ground <- filter(df, position == "ground")
+df_suspended <- filter(df, position == "suspended")
+
+bark_ground <- filter(newdat_bark, position == "ground")
+bark_suspended <- filter(newdat_bark, position == "suspended")
+
+
+# Plot bark PC1: ground wood
+fig_bark_ground <- ggplot() +
+  geom_ribbon(
+    data = bark_ground,
+    aes(
+      x = pc1_bark, ymin = lower, ymax = upper,
+      fill = mesh_size, group = mesh_size
+    ),
+    alpha = 0.05
+  ) +
+  geom_point(
+  data = df_ground,
+  aes(x = pc1_bark, y = k, color = growth_form),
+  alpha = 0.8, size = 1.5
+) +
+scale_color_manual(
+  name = "Growth form",
+  values = c(trees = "#0072B2", lianas = "brown3"),
+  labels = c(trees = "Trees", lianas = "Lianas")
+) +
+ggnewscale::new_scale_colour() +
+  geom_line(
+    data = bark_ground,
+    aes(
+      x = pc1_bark, y = pred_k, color = mesh_size,
+      group = mesh_size, linetype = significance,
+      linewidth = significance
+    )
+  ) +
+  scale_color_manual(values = c("black", "darkorange")) +
+  scale_fill_manual(values = c("black", "darkorange")) +
+  scale_linetype_manual(
+    name = "PC1 slope",
+    values = c("Significant" = "solid", "Not significant" = "dashed"),
+    limits = c("Significant", "Not significant"),
+    drop = FALSE
+  ) +
+  scale_linewidth_manual(
+    values = c("Significant" = 1.4, "Not significant" = 0.8),
+    guide = "none"
+  ) +
+  labs(
+    #title = "Ground",
+    x = "Bark traits PC1", 
+    #y = "Decay rate (k)",
+    color = "Mesh size", fill = "Mesh size"
+  ) + labs(y = expression("Decay rate (" * k * " " * yr^{-1} * ")"))+
+  theme_bw(base_size = 14) +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(face = "bold")
+  )+
+  theme(
+  panel.grid.major = element_blank(),
+  panel.grid.minor = element_blank()
+)+
+  
+  annotation_custom(
+    grad,
+    xmin = -2.5, xmax = 2.5,          # full x range
+    ymin = -0.1, ymax = 0.0          # just below the axis
+  ) +
+  # Add labels with arrows
+  annotate("text", x = -4, y = 0,
+           label = "High N  ←", hjust = 0, colour = "dodgerblue4", size = 4) +
+  annotate("text", x = 4.5, y = 0,
+           label = "→  High density", hjust = 1, colour = "olivedrab", size = 4)
+
+
+fig_bark_ground
+
+
+# Plot bark PC1: suspended wood
+fig_bark_suspended <- ggplot() +
+  geom_ribbon(
+    data = bark_suspended,
+    aes(
+      x = pc1_bark, ymin = lower, ymax = upper,
+      fill = mesh_size, group = mesh_size
+    ),
+    alpha = 0.05
+  ) +
+  geom_point(
+  data = df_suspended,
+  aes(x = pc1_bark, y = k, color = growth_form),
+  alpha = 0.8, size = 1.5
+) +
+scale_color_manual(
+  name = "Growth form",
+  values = c(trees = "#0072B2", lianas = "brown3"),
+  labels = c(trees = "Trees", lianas = "Lianas")
+) +
+  ggnewscale::new_scale_colour() +
+  geom_line(
+    data = bark_suspended,
+    aes(
+      x = pc1_bark, y = pred_k, color = mesh_size,
+      group = mesh_size, linetype = significance,
+      linewidth = significance
+    )
+  ) +#scale_y_continuous(limits = c(0.0,5))+
+  scale_color_manual(values = c("black", "darkorange")) +
+  scale_fill_manual(values = c("black", "darkorange")) +
+  scale_linetype_manual(
+    name = "PC1 slope",
+    values = c("Significant" = "solid", "Not significant" = "dashed"),
+    limits = c("Significant", "Not significant"),
+    drop = FALSE
+  ) +
+  scale_linewidth_manual(
+    values = c("Significant" = 1.4, "Not significant" = 0.8),
+    guide = "none"
+  ) +
+  labs(
+    #title = "Suspended",
+    x = "Bark traits PC1", 
+    #y = "Decay rate (k)",
+    color = "Mesh size", fill = "Mesh size"
+  ) + labs(y = expression("Decay rate (" * k * " " * yr^{-1} * ")"))+
+  theme_bw(base_size = 14) +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(face = "bold")
+  )+
+  theme(
+  panel.grid.major = element_blank(),
+  panel.grid.minor = element_blank(),
+  #legend.position = c(0.6, 0.2),
+  #legend.box = "horizontal"
+)+
+  annotation_custom(
+    grad,
+    xmin = -2.5, xmax = 2.5,          # full x range
+    ymin = -0.1, ymax = 0.0          # just below the axis
+  ) +
+  # Add labels with arrows
+  annotate("text", x = -4, y = 0,
+           label = "High N  ←", hjust = 0, colour = "dodgerblue4", size = 4) +
+  annotate("text", x = 4.5, y = 0,
+           label = "→  High density", hjust = 1, colour = "olivedrab", size = 4)
+
+
+fig_bark_suspended
+
+```
+  
+```{r,message=FALSE, warning=FALSE}
+Fig_traits<- xylem_fig_ground+xylem_fig_suspended+ fig_bark_ground+fig_bark_suspended
+Fig_traits
+
+ggsave(filename="Fig_traits.png", plot=Fig_traits, device="png",
+       path=path, height=8, width=12, units="in", dpi=500)
+
+
+```
+
+# Conclusion
+
+After two years of decomposition of woody debris from 10 lianas and 10 tree species under a fully factorial design consisting of vertical position (ground and suspended at 5 m) and invertebrate access (coarse and fine mesh bags), we showed that growth form, vertical position, and decomposers jointly influence wood decomposition dynamics. Liana and tree wood decayed faster while in soil contact decompose. Moreover, whether or not facilitated by invertebrates or whether on ground or suspended, liana wood consistently decomposed faster than tree wood. We also demonstrated that the effects of xylem and bark traits on wood decomposition interact with vertical position. 
+#   *END*
